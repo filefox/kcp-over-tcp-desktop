@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN" translate="no">
+<head>
+  <meta charset="UTF-8">
+  <meta name="google" content="notranslate">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="kcp-csrf" content="__KCP_CSRF_TOKEN__">
+  <title>kcp-over-tcp Desktop</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="128x128" href="/favicon.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L3 7v6c0 5.5 3.8 8.7 9 9 5.2-.3 9-3.5 9-9V7l-9-5z"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/></svg>
+        </div>
+        <div>
+          <div class="brand-name">kcp-over-tcp</div>
+          <div class="brand-sub" id="sidebar-version">Desktop</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-item active" data-tab="dashboard">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/></svg>
+          <span>总览</span>
+        </button>
+        <button class="nav-item" data-tab="nodes">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><circle cx="7" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="7" cy="17.5" r="1" fill="currentColor" stroke="none"/><path d="M11 6.5h6M11 17.5h6"/></svg>
+          <span>节点管理</span>
+          <span class="nav-badge" id="nav-node-count">0</span>
+        </button>
+        <button class="nav-item" data-tab="rules">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5"/><path d="M4 20L21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/></svg>
+          <span>分流规则</span>
+        </button>
+        <button class="nav-item" data-tab="settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.5" fill="var(--bg-elev)"/><circle cx="15" cy="17" r="2.5" fill="var(--bg-elev)"/></svg>
+          <span>设置</span>
+        </button>
+        <button class="nav-item" data-tab="logs">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><polyline points="7.5 10 10.5 12.5 7.5 15"/><line x1="12.5" y1="15" x2="16.5" y2="15"/></svg>
+          <span>实时日志</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-chip" id="sidebar-status">
+          <span class="dot"></span>
+          <span id="sidebar-status-text">已停止</span>
+        </div>
+        <div class="footer-actions">
+          <button class="icon-btn" id="btn-open-dir" title="打开配置目录">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          </button>
+          <button class="icon-btn" id="btn-theme" title="切换深浅主题">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">运行总览</h1>
+          <p class="subtitle" id="page-subtitle">内置 Clash 风格规则分流、Windows 系统代理与 FakeTCP 节点管理</p>
+        </div>
+        <div class="topbar-actions">
+          <div class="seg" id="mode-switch" title="分流模式">
+            <button data-mode="rule" class="active">规则</button>
+            <button data-mode="global">全局</button>
+            <button data-mode="direct">直连</button>
+          </div>
+          <label class="switch-pill" title="启用 Windows 系统代理">
+            <input type="checkbox" id="top-sysproxy">
+            <span>系统代理</span>
+          </label>
+          <button class="btn btn-primary" id="btn-start-stop">启动</button>
+        </div>
+      </header>
+
+      <div id="banners" class="banners"></div>
+
+      <!-- DASHBOARD -->
+      <section class="tab-panel active" id="tab-dashboard">
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-label">KCP 核心</div>
+            <div class="kpi-value" id="kpi-kcp-state">已停止</div>
+            <div class="kpi-meta mono" id="kpi-kcp-meta">等待启动</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">Windows 系统代理</div>
+            <div class="kpi-value" id="kpi-sysproxy">已关闭</div>
+            <div class="kpi-meta mono" id="kpi-mixed">混合端口 127.0.0.1:7897</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">分流连接 / 流量</div>
+            <div class="kpi-value mono" id="kpi-conns">0 <span class="unit">活跃</span></div>
+            <div class="kpi-meta mono" id="kpi-traffic">Tx 0 B · Rx 0 B</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-label">规则数 / CN 库</div>
+            <div class="kpi-value mono" id="kpi-rules">0</div>
+            <div class="kpi-meta" id="kpi-cn">CN CIDR 0 条</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>快速代理与出站节点</h3>
+            <div class="head-actions">
+              <span class="muted">当前出站：</span>
+              <select id="dash-active-node" class="compact-select"></select>
+              <button class="btn btn-secondary btn-sm" id="btn-dash-ping-all">检测全部延迟</button>
+              <button class="btn btn-primary btn-sm" id="btn-dash-add-node">+ 添加节点</button>
+            </div>
+          </div>
+          <div class="quick-proxy-bar">
+            <div class="proxy-pill"><span>HTTP / HTTPS</span><code class="mono" id="qp-http">http://127.0.0.1:7897</code><button class="btn btn-ghost btn-sm" data-copy="qp-http">复制</button></div>
+            <div class="proxy-pill"><span>SOCKS5</span><code class="mono" id="qp-socks">socks5://127.0.0.1:7897</code><button class="btn btn-ghost btn-sm" data-copy="qp-socks">复制</button></div>
+            <div class="env-mini">
+              <span class="pill" id="pill-admin">权限检测</span>
+              <span class="pill" id="pill-npcap">Npcap</span>
+              <span class="pill" id="pill-fw">防火墙</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>节点列表</h3>
+            <button class="btn btn-ghost btn-sm" id="btn-goto-nodes">管理全部节点</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>节点 / 分组</th>
+                  <th>服务器地址</th>
+                  <th>本地入口</th>
+                  <th>延迟</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="dash-nodes-body">
+                <tr><td colspan="5" class="empty-cell">暂无节点，点击「+ 添加节点」开始使用</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- NODES -->
+      <section class="tab-panel" id="tab-nodes">
+        <div class="toolbar">
+          <div class="toolbar-left">
+            <button class="btn btn-primary" id="btn-add-node">+ 新增节点</button>
+            <button class="btn btn-secondary" id="btn-batch-import">批量导入</button>
+            <button class="btn btn-secondary" id="btn-nodes-ping-all">检测全部延迟</button>
+          </div>
+          <span class="muted" id="nodes-cfg-path"></span>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>节点 / 分组</th>
+                  <th>服务器地址</th>
+                  <th>本地端口</th>
+                  <th>延迟</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="nodes-list-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- RULES & CONNECTIONS -->
+      <section class="tab-panel" id="tab-rules">
+        <div class="card">
+          <div class="card-head">
+            <h3>分流策略预设</h3>
+            <div class="head-actions">
+              <button class="btn btn-secondary btn-sm" id="btn-update-cn">更新 CN IP 库</button>
+            </div>
+          </div>
+          <div class="form-grid cols-3">
+            <label class="field">
+              <span>规则预设</span>
+              <select id="rule-preset">
+                <option value="bypass-cn">绕过大陆（国内直连，其他走代理）</option>
+                <option value="global-proxy">全局代理（仅局域网与防环路直连）</option>
+                <option value="custom-only">仅自定义规则（其余直连）</option>
+                <option value="direct-all">全部直连</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>当前分流模式</span>
+              <select id="rule-mode">
+                <option value="rule">规则分流 (Rule)</option>
+                <option value="global">全局代理 (Global)</option>
+                <option value="direct">直连 (Direct)</option>
+              </select>
+            </label>
+            <div class="field" style="justify-content:flex-end">
+              <button class="btn btn-primary" id="btn-save-rule-preset">保存并立即生效</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>自定义规则（优先于预设匹配）</h3>
+            <div class="head-actions">
+              <button class="btn btn-secondary btn-sm" id="btn-batch-rules">批量粘贴 Clash 规则</button>
+            </div>
+          </div>
+          <form id="add-rule-form" class="rule-add-bar">
+            <select id="new-rule-type">
+              <option value="DOMAIN-SUFFIX">DOMAIN-SUFFIX</option>
+              <option value="DOMAIN">DOMAIN</option>
+              <option value="DOMAIN-KEYWORD">DOMAIN-KEYWORD</option>
+              <option value="IP-CIDR">IP-CIDR</option>
+              <option value="IP-CIDR6">IP-CIDR6</option>
+              <option value="GEOIP">GEOIP</option>
+            </select>
+            <input type="text" id="new-rule-payload" placeholder="例如 openai.com / 1.1.1.0/24 / CN" required>
+            <select id="new-rule-target">
+              <option value="PROXY">PROXY（走代理）</option>
+              <option value="DIRECT">DIRECT（直连）</option>
+              <option value="REJECT">REJECT（拦截）</option>
+            </select>
+            <button type="submit" class="btn btn-primary">添加规则</button>
+          </form>
+          <div class="table-wrap" style="margin-top:10px">
+            <table class="table">
+              <thead><tr><th>类型</th><th>匹配内容</th><th>动作</th><th style="text-align:right">操作</th></tr></thead>
+              <tbody id="rules-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>最近分流连接</h3>
+            <button class="btn btn-ghost btn-sm" id="btn-refresh-conns">刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>时间</th><th>协议</th><th>目标</th><th>命中规则</th><th>出口</th></tr></thead>
+              <tbody id="conns-body"><tr><td colspan="5" class="empty-cell">暂无连接记录</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="tab-panel" id="tab-settings">
+        <div class="settings-grid">
+          <div class="card">
+            <div class="card-head"><h3>桌面与系统代理设置</h3></div>
+            <div class="form-grid">
+              <label class="field">
+                <span>本地混合端口 (HTTP+SOCKS5)</span>
+                <input type="number" id="set-mixed-port" min="1" max="65535" value="7897">
+              </label>
+              <label class="field">
+                <span>允许局域网连接</span>
+                <select id="set-allow-lan"><option value="false">仅本机</option><option value="true">允许 LAN</option></select>
+              </label>
+              <label class="field full">
+                <span>kcp-over-tcp.exe 路径（留空自动探测）</span>
+                <input type="text" id="set-kcp-bin" placeholder="自动查找程序目录 / bin / PATH">
+              </label>
+              <label class="field full">
+                <span>系统代理绕过列表（分号分隔，FakeTCP 节点自动追加）</span>
+                <input type="text" id="set-bypass">
+              </label>
+              <label class="field full">
+                <span>延迟检测 URL</span>
+                <input type="text" id="set-delay-url">
+              </label>
+              <label class="field">
+                <span>开机自启（静默托盘）</span>
+                <label class="toggle-inline" style="margin-top:6px"><input type="checkbox" id="set-autostart"><span id="set-autostart-lbl">未开启</span></label>
+              </label>
+              <label class="field">
+                <span>启动时自动开启内核</span>
+                <label class="toggle-inline" style="margin-top:6px"><input type="checkbox" id="set-autostart-core"><span>启用</span></label>
+              </label>
+              <div class="field full" style="align-items:flex-end">
+                <button class="btn btn-primary" id="btn-save-desktop-settings">保存桌面设置</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h3>全局 KCP / TLS 参数</h3></div>
+            <div class="form-grid">
+              <label class="field full">
+                <span>全局 PSK</span>
+                <div class="input-row">
+                  <input type="password" id="kcp-psk">
+                  <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-psk">生成</button>
+                </div>
+              </label>
+              <label class="field">
+                <span>Cipher</span>
+                <select id="kcp-cipher"><option value="auto">auto</option><option value="aes-256-gcm">aes-256-gcm</option><option value="aes-128-gcm">aes-128-gcm</option><option value="chacha20-poly1305">chacha20-poly1305</option></select>
+              </label>
+              <label class="field">
+                <span>TLS SNI</span>
+                <input type="text" id="kcp-sni">
+              </label>
+              <label class="field">
+                <span>KCP 模式</span>
+                <select id="kcp-mode"><option value="brutal">brutal</option><option value="fast3">fast3</option><option value="fast2">fast2</option></select>
+              </label>
+              <label class="field">
+                <span>带宽 Mbps</span>
+                <input type="number" id="kcp-bw" min="0" max="10000">
+              </label>
+              <div class="field full" style="align-items:flex-end">
+                <button class="btn btn-primary" id="btn-save-kcp-settings">保存并重启核心</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOGS -->
+      <section class="tab-panel" id="tab-logs">
+        <div class="card logs-card">
+          <div class="card-head">
+            <div class="head-actions">
+              <select id="log-src" class="compact-select"><option value="all">全部来源</option><option value="kcp">kcp-over-tcp</option><option value="desktop">桌面/分流</option></select>
+              <select id="log-lvl" class="compact-select"><option value="all">全部级别</option><option value="info">INFO</option><option value="warn">WARN</option><option value="error">ERROR</option></select>
+              <input type="text" id="log-kw" class="compact-input" placeholder="筛选关键字...">
+            </div>
+            <div class="head-actions">
+              <button class="btn btn-secondary btn-sm" id="btn-clear-logs">清空</button>
+            </div>
+          </div>
+          <div id="log-viewer" class="log-viewer mono"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: NODE -->
+  <div class="modal-backdrop hidden" id="node-modal">
+    <div class="modal">
+      <div class="modal-head"><h3 id="node-modal-title">新增节点</h3><button class="icon-btn" id="node-close">&times;</button></div>
+      <form id="node-form" class="form-grid">
+        <input type="hidden" id="node-idx" value="-1">
+        <label class="field"><span>节点名称 *</span><input type="text" id="node-name" required placeholder="jp-1"></label>
+        <label class="field"><span>分组（可选）</span><input type="text" id="node-group" placeholder="日本节点"></label>
+        <label class="field full"><span>服务器地址 *</span><input type="text" id="node-addr" required placeholder="域名 / IP:端口 / [IPv6]:端口"></label>
+        <label class="field"><span>独立 PSK（可选）</span><input type="password" id="node-psk" placeholder="继承全局"></label>
+        <label class="field"><span>独立 SNI（可选）</span><input type="text" id="node-sni" placeholder="继承全局"></label>
+        <label class="field"><span>HTTP 本地端口</span><input type="text" id="node-http" placeholder="127.0.0.1:10821"></label>
+        <label class="field"><span>VLESS 本地端口</span><input type="text" id="node-vless" placeholder="127.0.0.1:10811"></label>
+        <label class="field full"><span>VLESS UUID</span><div class="input-row"><input type="text" id="node-uuid"><button type="button" class="btn btn-secondary btn-sm" id="btn-gen-uuid">生成</button></div></label>
+        <div class="modal-foot full">
+          <button type="button" class="btn btn-ghost" id="node-cancel">取消</button>
+          <button type="submit" class="btn btn-primary">保存节点</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: BATCH NODES -->
+  <div class="modal-backdrop hidden" id="batch-modal">
+    <div class="modal">
+      <div class="modal-head"><h3>批量导入节点</h3><button class="icon-btn" id="batch-close">&times;</button></div>
+      <form id="batch-form" class="form-grid">
+        <label class="field full"><span>节点列表</span><textarea id="batch-entries" class="code-editor small" placeholder="jp=jp.example.com&#10;hk=203.0.113.20:443"></textarea></label>
+        <label class="field"><span>PSK</span><input type="password" id="batch-psk"></label>
+        <label class="field"><span>SNI</span><input type="text" id="batch-sni" placeholder="www.microsoft.com"></label>
+        <div class="modal-foot full"><button type="button" class="btn btn-ghost" id="batch-cancel">取消</button><button type="submit" class="btn btn-primary">导入</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: BATCH RULES -->
+  <div class="modal-backdrop hidden" id="rules-modal">
+    <div class="modal">
+      <div class="modal-head"><h3>批量导入 Clash 规则</h3><button class="icon-btn" id="rules-close">&times;</button></div>
+      <form id="rules-batch-form" class="form-grid">
+        <label class="field full"><span>每行一条（如 DOMAIN-SUFFIX,openai.com,PROXY）</span><textarea id="rules-batch-text" class="code-editor small" placeholder="DOMAIN-SUFFIX,openai.com,PROXY&#10;DOMAIN-SUFFIX,bilibili.com,DIRECT"></textarea></label>
+        <div class="modal-foot full"><button type="button" class="btn btn-ghost" id="rules-cancel">取消</button><button type="submit" class="btn btn-primary">导入规则</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

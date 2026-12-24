@@ -1,0 +1,9 @@
+*.exe
+dist/
+bin/
+*.log
+*.bak.*
+app.json
+client.yaml
+mihomo.yaml
+ui-profile/
