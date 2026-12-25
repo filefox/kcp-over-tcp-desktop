@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"syscall"
 )
 
 type EnvInfo struct {
@@ -67,3 +68,14 @@ func CopyClipboard(_ string) {}
 func RelaunchAsAdmin(_ []string) error {
 	return errors.New("UAC elevation is supported on Windows only")
 }
+
+// SignalTerminate sends SIGTERM so kcp-over-tcp can cleanly remove firewall rules and flush FEC memory.
+func SignalTerminate(p *os.Process) bool {
+	if p == nil {
+		return false
+	}
+	return p.Signal(syscall.SIGTERM) == nil
+}
+
+// CleanupFirewallRules is a no-op on non-Windows platforms where SIGTERM triggers native cleanup.
+func CleanupFirewallRules() {}

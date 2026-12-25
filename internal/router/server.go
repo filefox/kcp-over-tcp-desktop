@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -293,15 +294,21 @@ func (s *Server) dialUpstream(ctx context.Context, targetAddr string, node *conf
 	if node == nil {
 		return d.DialContext(ctx, "tcp", targetAddr)
 	}
-	// Prefer local HTTP proxy upstream (zero auth overhead, supports CONNECT cleanly).
+	// Prefer local HTTP proxy upstream (supports CONNECT and optional Basic auth cleanly).
 	if node.HTTP != nil && node.HTTP.Listen != "" {
 		upAddr := normalizeLocalAddr(node.HTTP.Listen)
 		up, err := d.DialContext(ctx, "tcp", upAddr)
 		if err != nil {
 			return nil, err
 		}
-		req := fmt.Sprintf("CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", targetAddr, targetAddr)
-		if _, err := up.Write([]byte(req)); err != nil {
+		var reqBuf strings.Builder
+		fmt.Fprintf(&reqBuf, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n", targetAddr, targetAddr)
+		if node.HTTP.Username != "" {
+			cred := base64.StdEncoding.EncodeToString([]byte(node.HTTP.Username + ":" + node.HTTP.Password))
+			fmt.Fprintf(&reqBuf, "Proxy-Authorization: Basic %s\r\n", cred)
+		}
+		reqBuf.WriteString("\r\n")
+		if _, err := up.Write([]byte(reqBuf.String())); err != nil {
 			_ = up.Close()
 			return nil, err
 		}
@@ -320,12 +327,13 @@ func (s *Server) dialUpstream(ctx context.Context, targetAddr string, node *conf
 	}
 	// Fallback to local SOCKS5 upstream.
 	if node.SOCKS5 != nil && node.SOCKS5.Listen != "" {
-		return dialViaSOCKS5(ctx, d, normalizeLocalAddr(node.SOCKS5.Listen), targetAddr)
+		return DialViaSOCKS5(ctx, d, normalizeLocalAddr(node.SOCKS5.Listen), targetAddr, node.SOCKS5.Username, node.SOCKS5.Password)
 	}
 	return nil, errors.New("node has no local HTTP/SOCKS5 inbound for rule router")
 }
 
-func dialViaSOCKS5(ctx context.Context, d *net.Dialer, proxyAddr, targetAddr string) (net.Conn, error) {
+// DialViaSOCKS5 dials targetAddr through a local SOCKS5 proxy (optional RFC 1929 auth).
+func DialViaSOCKS5(ctx context.Context, d *net.Dialer, proxyAddr, targetAddr, user, pass string) (net.Conn, error) {
 	host, portStr, err := net.SplitHostPort(targetAddr)
 	if err != nil {
 		return nil, err
@@ -338,14 +346,45 @@ func dialViaSOCKS5(ctx context.Context, d *net.Dialer, proxyAddr, targetAddr str
 	if err != nil {
 		return nil, err
 	}
-	if _, err := up.Write([]byte{0x05, 0x01, 0x00}); err != nil {
+	methods := []byte{0x05, 0x01, 0x00}
+	if user != "" {
+		methods = []byte{0x05, 0x02, 0x00, 0x02}
+	}
+	if _, err := up.Write(methods); err != nil {
 		_ = up.Close()
 		return nil, err
 	}
 	var authRep [2]byte
-	if _, err := io.ReadFull(up, authRep[:]); err != nil || authRep[1] != 0x00 {
+	if _, err := io.ReadFull(up, authRep[:]); err != nil {
 		_ = up.Close()
-		return nil, errors.New("socks5 upstream auth failed")
+		return nil, errors.New("socks5 upstream auth negotiation failed")
+	}
+	switch authRep[1] {
+	case 0x00:
+		// no auth
+	case 0x02:
+		if len(user) > 255 || len(pass) > 255 {
+			_ = up.Close()
+			return nil, errors.New("socks5 credentials too long")
+		}
+		var ab bytes.Buffer
+		ab.WriteByte(0x01)
+		ab.WriteByte(byte(len(user)))
+		ab.WriteString(user)
+		ab.WriteByte(byte(len(pass)))
+		ab.WriteString(pass)
+		if _, err := up.Write(ab.Bytes()); err != nil {
+			_ = up.Close()
+			return nil, err
+		}
+		var subRep [2]byte
+		if _, err := io.ReadFull(up, subRep[:]); err != nil || subRep[1] != 0x00 {
+			_ = up.Close()
+			return nil, errors.New("socks5 upstream username/password auth failed")
+		}
+	default:
+		_ = up.Close()
+		return nil, fmt.Errorf("socks5 upstream unsupported auth method %d", authRep[1])
 	}
 	var req bytes.Buffer
 	req.Write([]byte{0x05, 0x01, 0x00})
@@ -480,6 +519,10 @@ func (s *Server) handleHTTP(pc *peekConn) {
 		defer up.Close()
 		s.recordConn(rec)
 		req.Header.Del("Proxy-Connection")
+		if node.HTTP.Username != "" {
+			cred := base64.StdEncoding.EncodeToString([]byte(node.HTTP.Username + ":" + node.HTTP.Password))
+			req.Header.Set("Proxy-Authorization", "Basic "+cred)
+		}
 		if err := req.WriteProxy(up); err != nil {
 			return
 		}

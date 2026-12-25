@@ -198,3 +198,27 @@ func RelaunchAsAdmin(args []string) error {
 	}
 	return nil
 }
+
+// SignalTerminate is not reliably deliverable to hidden console children on Windows;
+// Manager falls back to TerminateProcess followed by CleanupFirewallRules.
+func SignalTerminate(_ *os.Process) bool {
+	return false
+}
+
+// CleanupFirewallRules removes any stale kcp-over-tcp Windows Defender Firewall
+// RST-suppression rules left behind when kcp-over-tcp.exe is terminated forcefully.
+func CleanupFirewallRules() {
+	ps := exec.Command(
+		"powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+		`Get-NetFirewallRule -DisplayName 'kcp-over-tcp*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue`,
+	)
+	HideCmdWindow(ps)
+	if err := ps.Run(); err == nil {
+		return
+	}
+	for _, name := range []string{"kcp-over-tcp-in", "kcp-over-tcp-out"} {
+		cmd := exec.Command("netsh", "advfirewall", "firewall", "delete", "rule", "name="+name)
+		HideCmdWindow(cmd)
+		_ = cmd.Run()
+	}
+}

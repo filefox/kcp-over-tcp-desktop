@@ -95,5 +95,48 @@ func TestDesktopWebUICSRFAndRoutingAPI(t *testing.T) {
 		if settings["mode"] != "global" || settings["selected_node"] != "jp" {
 			t.Fatalf("unexpected settings state: %v", settings)
 		}
+		kcpSt := st["kcp"].(map[string]any)
+		if kcpSt["recommended_version"] != "v1.7.1" {
+			t.Fatalf("expected recommended_version=v1.7.1, got %v", kcpSt["recommended_version"])
+		}
+	}
+
+	// List host network interfaces (multi-NIC support)
+	if code, ifResp := do(http.MethodGet, "/api/tools/interfaces", nil); code != http.StatusOK {
+		t.Fatalf("interfaces endpoint failed: %d (%v)", code, ifResp)
+	}
+
+	// Update v1.7.1 KCP/TLS/interface options via JSON API
+	code, cfgResp := do(http.MethodGet, "/api/kcp/config", nil)
+	if code != http.StatusOK {
+		t.Fatalf("get kcp config failed: %d", code)
+	}
+	cfgObj := cfgResp["config"].(map[string]any)
+	cfgObj["interface"] = "Ethernet 2"
+	cfgObj["stripe_conns"] = 3
+	tlsObj := cfgObj["tls"].(map[string]any)
+	tlsObj["enabled"] = false
+	tlsObj["fingerprint"] = "safari"
+	kcpObj := cfgObj["kcp"].(map[string]any)
+	kcpObj["max_bandwidth_mbps"] = 2500
+	kcpObj["auto_fec"] = true
+	kcpObj["auto_tune"] = true
+	kcpObj["fec_memory_path"] = "none"
+
+	code, putResp := do(http.MethodPut, "/api/kcp/config", map[string]any{"config": cfgObj, "restart": false})
+	if code != http.StatusOK {
+		t.Fatalf("put kcp config failed (%d): %v", code, putResp)
+	}
+	rawYAML := putResp["raw"].(string)
+	for _, want := range []string{"interface: Ethernet 2", "stripe_conns: 3", "enabled: false", "fingerprint: safari", "max_bandwidth_mbps: 2500", "fec_memory_path: none"} {
+		if !strings.Contains(rawYAML, want) {
+			t.Fatalf("expected %q in saved YAML:\n%s", want, rawYAML)
+		}
+	}
+
+	// Reject invalid fingerprint in raw YAML
+	badYAML := strings.Replace(rawYAML, "fingerprint: safari", "fingerprint: invalid-fp", 1)
+	if code, _ := do(http.MethodPut, "/api/kcp/config", map[string]any{"raw": badYAML}); code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid fingerprint in raw YAML, got %d", code)
 	}
 }

@@ -146,16 +146,24 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); }
 .rule-add-bar { display: grid; grid-template-columns: 170px 1fr 160px auto; gap: 8px; }
 
 .code-editor.small { min-height: 140px; font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; }
+.code-editor.large { min-height: 280px; font-family: "Cascadia Code", Consolas, monospace; font-size: 12.5px; line-height: 1.5; }
+.advanced-box { grid-column: 1 / -1; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: rgba(148, 163, 184, 0.04); }
+.advanced-box > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-muted); user-select: none; list-style: none; display: flex; align-items: center; gap: 6px; }
+.advanced-box > summary::-webkit-details-marker { display: none; }
+.advanced-box > summary::before { content: "▸"; font-size: 11px; transition: transform 0.15s ease; }
+.advanced-box[open] > summary::before { transform: rotate(90deg); }
+.advanced-box[open] > summary { color: var(--text); margin-bottom: 12px; }
 .logs-card { display: flex; flex-direction: column; height: calc(100vh - 150px); min-height: 400px; }
 .log-viewer { flex: 1; background: var(--bg-input); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; overflow-y: auto; font-size: 12px; line-height: 1.6; }
 .log-line { padding: 1px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.08); white-space: pre-wrap; word-break: break-word; }
 .log-line.warn { color: #fbbf24; }
 .log-line.error { color: #f87171; }
+.log-line.stats { color: #38bdf8; }
 .log-time { color: var(--text-muted); margin-right: 8px; }
 .log-src { display: inline-block; padding: 0 5px; border-radius: 4px; font-size: 10.5px; margin-right: 6px; background: rgba(59, 130, 246, 0.16); color: #93c5fd; }
 
-.modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 50; padding: 16px; }
-.modal { width: 100%; max-width: 620px; background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 15px; padding: 18px 20px; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(4px); display: grid; place-items: center; z-index: 50; padding: 16px; overflow-y: auto; }
+.modal { width: 100%; max-width: 660px; max-height: 92vh; overflow-y: auto; background: var(--bg-card); border: 1px solid var(--border-strong); border-radius: 15px; padding: 18px 20px; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .modal-head h3 { margin: 0; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border); }

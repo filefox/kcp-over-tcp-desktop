@@ -4,15 +4,16 @@
 
   let state = null;
   let kcpCfg = null;
+  let kcpRawYAML = "";
   let logEntries = [];
   let logSource = null;
 
   const titles = {
     dashboard: ["运行总览", "内置 Clash 风格规则分流、Windows 系统代理与 FakeTCP 节点管理"],
-    nodes: ["节点管理", "添加、编辑、删除、批量导入 FakeTCP 节点与延迟测速"],
+    nodes: ["节点管理", "添加、编辑、删除、批量导入 FakeTCP 节点、节点独立调优与延迟测速"],
     rules: ["分流规则", "配置绕过大陆 / 全局代理预设、自定义 Clash 规则与查看命中连接"],
-    settings: ["设置", "配置混合端口、系统代理绕过列表、开机自启与全局 KCP/TLS 参数"],
-    logs: ["实时日志", "统一查看 kcp-over-tcp 核心与内置分流路由器日志"],
+    settings: ["设置", "配置混合端口、系统代理、多网卡绑定与 kcp-over-tcp v1.7.1 全局参数"],
+    logs: ["实时日志", "统一查看 kcp-over-tcp 核心（含 StreamFEC/Brutal STATS）与内置分流路由器日志"],
   };
 
   function toast(msg, kind = "ok") {
@@ -30,6 +31,16 @@
     if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(2)} MB`;
     return `${(n / 1024 ** 3).toFixed(2)} GB`;
   };
+  const intOrZero = (val) => {
+    const n = parseInt(String(val ?? "").trim(), 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const parseStripeValue = (v) => {
+    const s = String(v ?? "").trim().toLowerCase();
+    if (!s || s === "auto") return "auto";
+    const n = parseInt(s, 10);
+    return Number.isFinite(n) && n >= 1 && n <= 8 ? n : "auto";
+  };
 
   async function api(path, opts = {}) {
     const headers = Object.assign({ "X-KCP-Token": CSRF }, opts.headers || {});
@@ -41,6 +52,11 @@
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
     return data;
+  }
+
+  async function openExternal(url) {
+    try { await api("/api/control/open-url", { method: "POST", body: { url } }); }
+    catch (e) { toast(e.message, "err"); }
   }
 
   // Theme
@@ -57,7 +73,10 @@
     const [t, sub] = titles[tab] || titles.dashboard;
     $("page-title").textContent = t;
     $("page-subtitle").textContent = sub;
-    if (tab === "nodes" || tab === "settings") loadKCPConfig();
+    if (tab === "nodes" || tab === "settings") {
+      loadKCPConfig();
+      if (tab === "settings") loadInterfaces();
+    }
     if (tab === "rules") { renderRules(); loadConns(); }
     if (tab === "logs") renderLogs();
   }
@@ -78,7 +97,7 @@
     const p = (lats || {})[name];
     if (!p) return `<span class="ping-pill">未测</span>`;
     if (!p.ok) return `<span class="ping-pill fail" title="${esc(p.error)}">超时</span>`;
-    const isProxy = p.method === "http-proxy";
+    const isProxy = p.method === "http-proxy" || p.method === "socks5-proxy";
     const cls = isProxy ? (p.latency_ms < 220 ? "fast" : (p.latency_ms < 600 ? "mid" : "slow")) : (p.latency_ms < 100 ? "fast" : (p.latency_ms < 240 ? "mid" : "slow"));
     return `<span class="ping-pill ${cls} mono" title="${esc(p.method)}">${p.latency_ms}ms</span>`;
   }
@@ -103,8 +122,17 @@
 
     document.querySelectorAll("#mode-switch button").forEach((b) => b.classList.toggle("active", b.dataset.mode === ds.mode));
     $("top-sysproxy").checked = !!sp.enabled;
-    $("kpi-kcp-state").textContent = kcp.state === "running" ? "运行中" : (kcp.found ? "已停止" : "未找到 exe");
-    $("kpi-kcp-meta").textContent = kcp.pid ? `PID ${kcp.pid}` : (kcp.binary_path || "放置 kcp-over-tcp.exe 到程序目录");
+    $("kpi-kcp-state").textContent = kcp.state === "running" ? "运行中" : (kcp.found ? (kcp.state === "error" ? "启动失败" : "已停止") : "未找到 exe");
+    const verLabel = kcp.version_tag || "";
+    if (kcp.pid) {
+      $("kpi-kcp-meta").textContent = `${verLabel ? verLabel + " · " : ""}PID ${kcp.pid}`;
+    } else if (kcp.state === "error" && kcp.error) {
+      $("kpi-kcp-meta").textContent = kcp.error;
+    } else if (kcp.found) {
+      $("kpi-kcp-meta").textContent = verLabel ? `核心 ${verLabel} 就绪` : (kcp.binary_path || "核心就绪");
+    } else {
+      $("kpi-kcp-meta").textContent = "放置 kcp-over-tcp.exe 到程序目录";
+    }
     $("kpi-sysproxy").textContent = sp.enabled ? "已开启" : "已关闭";
     $("kpi-mixed").textContent = `127.0.0.1:${ds.mixed_port}`;
     $("qp-http").textContent = `http://127.0.0.1:${ds.mixed_port}`;
@@ -115,6 +143,16 @@
     $("kpi-cn").textContent = `CN CIDR ${rt.cn_cidr_count || 0} 条`;
     $("nav-node-count").textContent = String((endpoints || []).length);
 
+    if (!kcp.found) {
+      $("pill-core-ver").className = "pill err";
+      $("pill-core-ver").textContent = "缺少核心";
+    } else if (kcp.update_recommended) {
+      $("pill-core-ver").className = "pill warn";
+      $("pill-core-ver").textContent = `核心 ${verLabel} (可升级)`;
+    } else {
+      $("pill-core-ver").className = "pill ok";
+      $("pill-core-ver").textContent = verLabel ? `核心 ${verLabel}` : "核心就绪";
+    }
     $("pill-admin").className = `pill ${env.is_admin ? "ok" : "warn"}`;
     $("pill-admin").textContent = env.is_admin ? "管理员权限" : "非管理员";
     $("pill-npcap").className = `pill ${env.npcap_installed ? "ok" : "err"}`;
@@ -124,13 +162,20 @@
 
     const banners = [];
     if (!kcp.found) {
-      banners.push(`<div class="banner warn"><span>未检测到 <code>kcp-over-tcp.exe</code>，请将其放到程序同目录或在「设置」中指定路径。</span></div>`);
+      banners.push(`<div class="banner warn"><span>未检测到 <code>kcp-over-tcp.exe</code>，请下载 <strong>${esc(kcp.recommended_version || "v1.7.1")}</strong> 并放到程序同目录或在「设置」中指定路径。</span><button class="btn btn-sm btn-primary" id="btn-dl-core">下载核心</button></div>`);
+    } else if (kcp.update_recommended) {
+      banners.push(`<div class="banner warn"><span>当前核心版本为 <code>${esc(kcp.version_tag)}</code>，建议更新到 <strong>${esc(kcp.recommended_version)}</strong>（StreamFEC 滑窗纠错、4% XOR 保护与并发低延迟隔离）。</span><button class="btn btn-sm btn-primary" id="btn-dl-core">下载新版</button></div>`);
+    }
+    if (env.os === "windows" && env.npcap_supported && !env.npcap_installed) {
+      banners.push(`<div class="banner error"><span>未检测到 Npcap（Windows FakeTCP 原始帧收发必需）。</span><button class="btn btn-sm btn-primary" id="btn-dl-npcap">下载 Npcap</button></div>`);
     }
     if (env.os === "windows" && !env.is_admin) {
       banners.push(`<div class="banner warn"><span>当前非管理员权限，FakeTCP 防火墙规则需要管理员权限。</span><button class="btn btn-sm btn-primary" id="btn-elev">以管理员重启</button></div>`);
     }
     $("banners").innerHTML = banners.join("");
     if ($("btn-elev")) $("btn-elev").onclick = async () => { await api("/api/control/elevate", { method: "POST" }); };
+    if ($("btn-dl-core")) $("btn-dl-core").onclick = () => openExternal("https://github.com/filefox/kcp-over-tcp/releases/latest");
+    if ($("btn-dl-npcap")) $("btn-dl-npcap").onclick = () => openExternal("https://npcap.com/#download");
 
     // Active node selector
     const sel = $("dash-active-node");
@@ -147,7 +192,7 @@
       (endpoints || []).map((e) => `<option value="${esc(e.name)}">${esc(e.name)}</option>`).join("");
     rtSel.value = curTarget;
 
-    // Dashboard nodes table
+    // Nodes tables
     const renderRows = (targetId, withEdit) => {
       const tb = $(targetId);
       if (!endpoints || !endpoints.length) {
@@ -155,14 +200,19 @@
         return;
       }
       tb.innerHTML = endpoints.map((ep, i) => {
-        const ports = [];
-        if (ep.http?.listen) ports.push(`<span class="badge-mini">HTTP ${esc(ep.http.listen.split(":").pop())}</span>`);
-        if (ep.vless?.listen) ports.push(`<span class="badge-mini">VLESS ${esc(ep.vless.listen.split(":").pop())}</span>`);
+        const badges = [];
+        if (ep.http?.listen) badges.push(`<span class="badge-mini">HTTP ${esc(ep.http.listen.split(":").pop())}</span>`);
+        if (ep.socks5?.listen) badges.push(`<span class="badge-mini">SOCKS5 ${esc(ep.socks5.listen.split(":").pop())}</span>`);
+        if (ep.vless?.listen) badges.push(`<span class="badge-mini">VLESS ${esc(ep.vless.listen.split(":").pop())}</span>`);
+        if (ep.tls && ep.tls.enabled === false) badges.push(`<span class="badge-mini">原生帧</span>`);
+        if (ep.kcp?.max_bandwidth_mbps) badges.push(`<span class="badge-mini">≤${esc(ep.kcp.max_bandwidth_mbps)}M</span>`);
+        else if (ep.kcp?.bandwidth_mbps) badges.push(`<span class="badge-mini">${esc(ep.kcp.bandwidth_mbps)}M</span>`);
+        if (ep.stripe_conns !== undefined && ep.stripe_conns !== null) badges.push(`<span class="badge-mini">S:${esc(ep.stripe_conns)}</span>`);
         const isActive = ds.selected_node === ep.name;
         return `<tr>
           <td><strong>${esc(ep.name)}</strong>${isActive ? ` <span class="pill ok">当前</span>` : ""}${ep.group ? `<div><span class="group-tag">${esc(ep.group)}</span></div>` : ""}</td>
           <td class="mono">${esc(ep.server_addr)}</td>
-          <td>${ports.join(" ") || "-"}</td>
+          <td>${badges.join(" ") || "-"}</td>
           <td>${pingBadge(ep.name, latencies)}</td>
           <td><div class="row-actions">
             <button class="btn btn-ghost btn-sm" data-ping="${i}" data-name="${esc(ep.name)}">测速</button>
@@ -179,8 +229,9 @@
     renderRows("dash-nodes-body", false);
     renderRows("nodes-list-body", true);
 
-    // Sync settings fields when not focused
-    if (document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "SELECT") {
+    // Sync desktop settings fields when not actively editing
+    const activeTag = document.activeElement?.tagName;
+    if (activeTag !== "INPUT" && activeTag !== "SELECT" && activeTag !== "TEXTAREA") {
       $("rule-preset").value = ds.rule_preset;
       $("rule-mode").value = ds.mode;
       $("set-mixed-port").value = ds.mixed_port;
@@ -247,17 +298,59 @@
   $("btn-nodes-ping-all").onclick = pingAll;
   $("btn-open-dir").onclick = () => api("/api/control/open-dir", { method: "POST" }).catch((e) => toast(e.message, "err"));
 
+  // Interfaces list for multi-NIC binding
+  async function loadInterfaces() {
+    try {
+      const d = await api("/api/tools/interfaces");
+      const list = d.interfaces || [];
+      $("nic-list").innerHTML = list.map((it) => {
+        const label = [it.name, (it.addrs || []).slice(0, 2).join(", ")].filter(Boolean).join(" — ");
+        return `<option value="${esc(it.name)}">${esc(label)}</option>`;
+      }).join("");
+    } catch {}
+  }
+
   // KCP Config & Nodes CRUD
+  function populateKCPSettingsForm(cfg) {
+    if (!cfg) return;
+    $("kcp-psk").value = cfg.psk || "";
+    $("kcp-cipher").value = cfg.cipher || "auto";
+    $("kcp-tls-enabled").checked = cfg.tls?.enabled !== false;
+    $("kcp-sni").value = cfg.tls?.sni || "www.microsoft.com";
+    $("kcp-fingerprint").value = cfg.tls?.fingerprint || "chrome";
+    $("kcp-mode").value = cfg.kcp?.mode || "brutal";
+    $("kcp-stripe").value = String(cfg.stripe_conns ?? "auto");
+    $("kcp-bw").value = cfg.kcp?.bandwidth_mbps ?? 0;
+    $("kcp-max-bw").value = cfg.kcp?.max_bandwidth_mbps || "";
+    $("kcp-auto-tune").checked = cfg.kcp?.auto_tune !== false;
+    $("kcp-auto-fec").checked = cfg.kcp?.auto_fec !== false;
+    $("kcp-interface").value = cfg.interface || "";
+    $("kcp-mtu").value = cfg.kcp?.mtu || 1350;
+    $("kcp-conn-num").value = cfg.conn_num || 1;
+    $("kcp-sndwnd").value = cfg.kcp?.sndwnd || 4096;
+    $("kcp-rcvwnd").value = cfg.kcp?.rcvwnd || 4096;
+    $("kcp-data-shards").value = cfg.kcp?.data_shards ?? 10;
+    $("kcp-parity-shards").value = cfg.kcp?.parity_shards ?? 3;
+    $("kcp-burst-kb").value = cfg.kcp?.brutal_burst_kb || 48;
+    $("kcp-max-loss").value = cfg.kcp?.brutal_max_loss ?? 0.50;
+    $("kcp-dns-refresh").value = cfg.dns_refresh_interval || "60s";
+    $("kcp-keepalive").value = cfg.keepalive_interval || "20s";
+    $("kcp-fec-mem").value = cfg.kcp?.fec_memory_path || "";
+    $("kcp-local-ip").value = cfg.local_ip || "";
+    $("kcp-gw-mac").value = cfg.gateway_mac || "";
+    $("kcp-verify-checksum").checked = cfg.verify_checksum !== false;
+  }
+
   async function loadKCPConfig() {
     try {
       const d = await api("/api/kcp/config");
       kcpCfg = d.config;
+      kcpRawYAML = d.raw || "";
       $("nodes-cfg-path").textContent = d.path;
-      $("kcp-psk").value = kcpCfg.psk || "";
-      $("kcp-cipher").value = kcpCfg.cipher || "auto";
-      $("kcp-sni").value = kcpCfg.tls?.sni || "www.microsoft.com";
-      $("kcp-mode").value = kcpCfg.kcp?.mode || "brutal";
-      $("kcp-bw").value = kcpCfg.kcp?.bandwidth_mbps ?? 250;
+      populateKCPSettingsForm(kcpCfg);
+      if (document.activeElement !== $("raw-yaml-editor")) {
+        $("raw-yaml-editor").value = kcpRawYAML;
+      }
     } catch {}
   }
 
@@ -265,28 +358,58 @@
     if (!kcpCfg) await loadKCPConfig();
     $("node-idx").value = String(idx);
     $("node-modal-title").textContent = idx >= 0 ? "编辑节点" : "新增节点";
+    const advBox = $("node-adv-box");
     if (idx >= 0 && kcpCfg?.endpoints?.[idx]) {
       const ep = kcpCfg.endpoints[idx];
       $("node-name").value = ep.name || "";
       $("node-group").value = ep.group || "";
       $("node-addr").value = ep.server_addr || "";
       $("node-psk").value = ep.psk || "";
-      $("node-sni").value = ep.tls?.sni || "";
       $("node-http").value = ep.http?.listen || "";
+      $("node-socks5").value = ep.socks5?.listen || "";
       $("node-vless").value = ep.vless?.listen || "";
       $("node-uuid").value = ep.vless?.uuid || "";
+
+      if (ep.tls) {
+        $("node-tls-mode").value = ep.tls.enabled ? "on" : "off";
+        $("node-sni").value = ep.tls.sni || "";
+        $("node-fp").value = ep.tls.fingerprint || "";
+      } else {
+        $("node-tls-mode").value = "inherit";
+        $("node-sni").value = "";
+        $("node-fp").value = "";
+      }
+      $("node-cipher").value = ep.cipher || "";
+      $("node-stripe").value = (ep.stripe_conns !== undefined && ep.stripe_conns !== null) ? String(ep.stripe_conns) : "";
+      $("node-bw").value = ep.kcp?.bandwidth_mbps || "";
+      $("node-max-bw").value = ep.kcp?.max_bandwidth_mbps || "";
+      $("node-burst-kb").value = ep.kcp?.brutal_burst_kb || "";
+      $("node-sndwnd").value = ep.kcp?.sndwnd || "";
+      $("node-rcvwnd").value = ep.kcp?.rcvwnd || "";
+      advBox.open = Boolean(ep.tls || ep.cipher || ep.stripe_conns !== undefined || ep.kcp);
     } else {
-      const used = new Set((kcpCfg?.endpoints || []).flatMap((e) => [e.http?.listen, e.vless?.listen]).filter(Boolean).map((a) => Number(a.split(":").pop())));
+      const used = new Set((kcpCfg?.endpoints || []).flatMap((e) => [e.http?.listen, e.socks5?.listen, e.vless?.listen]).filter(Boolean).map((a) => Number(a.split(":").pop())));
       const free = (start) => { while (used.has(start)) start++; used.add(start); return start; };
       const g = await api("/api/tools/generate").catch(() => ({ uuid: "" }));
       $("node-name").value = "";
       $("node-group").value = "";
       $("node-addr").value = "";
       $("node-psk").value = "";
-      $("node-sni").value = "";
       $("node-http").value = `127.0.0.1:${free(10821)}`;
+      $("node-socks5").value = "";
       $("node-vless").value = `127.0.0.1:${free(10811)}`;
       $("node-uuid").value = g.uuid || "";
+      $("node-tls-mode").value = "inherit";
+      $("node-sni").value = "";
+      $("node-fp").value = "";
+      $("node-cipher").value = "";
+      $("node-stripe").value = "";
+      $("node-bw").value = "";
+      $("node-max-bw").value = "";
+      $("node-burst-kb").value = "";
+      $("node-sndwnd").value = "";
+      $("node-rcvwnd").value = "";
+      advBox.open = false;
     }
     $("node-modal").classList.remove("hidden");
   }
@@ -300,11 +423,51 @@
   $("node-form").onsubmit = async (e) => {
     e.preventDefault();
     const idx = Number($("node-idx").value);
-    const ep = { name: $("node-name").value.trim(), group: $("node-group").value.trim(), server_addr: $("node-addr").value.trim(), psk: $("node-psk").value.trim() };
+    // Preserve unedited fields (e.g. forward, auth credentials, extra kcp/tls fields) when editing.
+    const base = (idx >= 0 && kcpCfg?.endpoints?.[idx]) ? JSON.parse(JSON.stringify(kcpCfg.endpoints[idx])) : {};
+    const ep = Object.assign(base, {
+      name: $("node-name").value.trim(),
+      group: $("node-group").value.trim(),
+      server_addr: $("node-addr").value.trim(),
+      psk: $("node-psk").value.trim(),
+      cipher: $("node-cipher").value.trim(),
+    });
+
+    const stripeVal = $("node-stripe").value.trim();
+    if (stripeVal === "") delete ep.stripe_conns;
+    else ep.stripe_conns = parseStripeValue(stripeVal);
+
+    const tlsMode = $("node-tls-mode").value;
     const sni = $("node-sni").value.trim();
-    if (sni) ep.tls = { enabled: true, sni };
-    if ($("node-http").value.trim()) ep.http = { listen: $("node-http").value.trim() };
-    if ($("node-vless").value.trim()) ep.vless = { listen: $("node-vless").value.trim(), uuid: $("node-uuid").value.trim() };
+    const fp = $("node-fp").value.trim();
+    if (tlsMode === "inherit" && !sni && !fp) {
+      delete ep.tls;
+    } else {
+      const enabled = tlsMode === "off" ? false : (tlsMode === "on" ? true : (kcpCfg?.tls?.enabled !== false));
+      ep.tls = Object.assign({}, base.tls || {}, { enabled });
+      if (sni) ep.tls.sni = sni; else delete ep.tls.sni;
+      if (fp) ep.tls.fingerprint = fp; else delete ep.tls.fingerprint;
+    }
+
+    const epKCP = Object.assign({}, base.kcp || {});
+    const setOrDelInt = (obj, key, raw) => {
+      const n = intOrZero(raw);
+      if (n > 0) obj[key] = n; else delete obj[key];
+    };
+    setOrDelInt(epKCP, "bandwidth_mbps", $("node-bw").value);
+    setOrDelInt(epKCP, "max_bandwidth_mbps", $("node-max-bw").value);
+    setOrDelInt(epKCP, "brutal_burst_kb", $("node-burst-kb").value);
+    setOrDelInt(epKCP, "sndwnd", $("node-sndwnd").value);
+    setOrDelInt(epKCP, "rcvwnd", $("node-rcvwnd").value);
+    if (Object.keys(epKCP).length > 0) ep.kcp = epKCP; else delete ep.kcp;
+
+    const httpListen = $("node-http").value.trim();
+    if (httpListen) ep.http = Object.assign({}, base.http || {}, { listen: httpListen }); else delete ep.http;
+    const socksListen = $("node-socks5").value.trim();
+    if (socksListen) ep.socks5 = Object.assign({}, base.socks5 || {}, { listen: socksListen }); else delete ep.socks5;
+    const vlessListen = $("node-vless").value.trim();
+    if (vlessListen) ep.vless = { listen: vlessListen, uuid: $("node-uuid").value.trim() }; else delete ep.vless;
+
     try {
       await api(idx >= 0 ? `/api/kcp/endpoints/${idx}` : "/api/kcp/endpoints", { method: idx >= 0 ? "PUT" : "POST", body: { endpoint: ep } });
       closeNode(); toast("节点已保存"); loadKCPConfig(); refreshStatus();
@@ -420,20 +583,70 @@
     try { await api("/api/control/autostart", { method: "POST", body: { enabled: e.target.checked } }); toast(e.target.checked ? "已开启开机自启" : "已关闭开机自启"); refreshStatus(); }
     catch (err) { e.target.checked = !e.target.checked; toast(err.message, "err"); }
   };
-  $("btn-save-kcp-settings").onclick = async () => {
+
+  async function saveKCPSettings(restart) {
     if (!kcpCfg) await loadKCPConfig();
+    const maxLossRaw = parseFloat($("kcp-max-loss").value);
     const next = Object.assign({}, kcpCfg, {
       psk: $("kcp-psk").value.trim(),
       cipher: $("kcp-cipher").value,
-      tls: Object.assign({}, kcpCfg.tls || {}, { sni: $("kcp-sni").value.trim() }),
-      kcp: Object.assign({}, kcpCfg.kcp || {}, { mode: $("kcp-mode").value, bandwidth_mbps: Number($("kcp-bw").value) || 0 }),
+      interface: $("kcp-interface").value.trim(),
+      local_ip: $("kcp-local-ip").value.trim(),
+      gateway_mac: $("kcp-gw-mac").value.trim(),
+      verify_checksum: $("kcp-verify-checksum").checked,
+      keepalive_interval: $("kcp-keepalive").value.trim() || "20s",
+      dns_refresh_interval: $("kcp-dns-refresh").value.trim() || "60s",
+      conn_num: Math.max(1, intOrZero($("kcp-conn-num").value) || 1),
+      stripe_conns: parseStripeValue($("kcp-stripe").value),
+      tls: Object.assign({}, kcpCfg.tls || {}, {
+        enabled: $("kcp-tls-enabled").checked,
+        sni: $("kcp-sni").value.trim(),
+        fingerprint: $("kcp-fingerprint").value,
+      }),
+      kcp: Object.assign({}, kcpCfg.kcp || {}, {
+        mode: $("kcp-mode").value,
+        mtu: intOrZero($("kcp-mtu").value) || 1350,
+        sndwnd: intOrZero($("kcp-sndwnd").value) || 4096,
+        rcvwnd: intOrZero($("kcp-rcvwnd").value) || 4096,
+        data_shards: intOrZero($("kcp-data-shards").value),
+        parity_shards: intOrZero($("kcp-parity-shards").value),
+        auto_fec: $("kcp-auto-fec").checked,
+        fec_memory_path: $("kcp-fec-mem").value.trim(),
+        auto_tune: $("kcp-auto-tune").checked,
+        bandwidth_mbps: intOrZero($("kcp-bw").value),
+        max_bandwidth_mbps: intOrZero($("kcp-max-bw").value),
+        brutal_burst_kb: intOrZero($("kcp-burst-kb").value) || 48,
+        brutal_max_loss: Number.isFinite(maxLossRaw) ? maxLossRaw : 0.50,
+      }),
     });
     try {
-      const r = await api("/api/kcp/config", { method: "PUT", body: { config: next, restart: true } });
-      toast(r.restart_error ? `已保存，但重启失败: ${r.restart_error}` : "已保存并重启核心", r.restart_error ? "err" : "ok");
+      const r = await api("/api/kcp/config", { method: "PUT", body: { config: next, restart } });
+      if (restart) {
+        toast(r.restart_error ? `已保存，但重启失败: ${r.restart_error}` : "已保存并重启核心", r.restart_error ? "err" : "ok");
+      } else {
+        toast("全局配置已保存");
+      }
       loadKCPConfig(); refreshStatus();
     } catch (e) { toast(e.message, "err"); }
-  };
+  }
+  $("btn-save-kcp-settings").onclick = () => saveKCPSettings(true);
+  $("btn-save-kcp-only").onclick = () => saveKCPSettings(false);
+
+  // Raw YAML editor
+  $("btn-reload-raw-yaml").onclick = async () => { await loadKCPConfig(); $("raw-yaml-editor").value = kcpRawYAML; toast("已重新加载 client.yaml"); };
+  async function saveRawYAML(restart) {
+    try {
+      const r = await api("/api/kcp/config", { method: "PUT", body: { raw: $("raw-yaml-editor").value, restart } });
+      if (restart) {
+        toast(r.restart_error ? `YAML 已保存，但重启失败: ${r.restart_error}` : "YAML 已保存并重启核心", r.restart_error ? "err" : "ok");
+      } else {
+        toast("YAML 已校验并保存");
+      }
+      loadKCPConfig(); refreshStatus();
+    } catch (e) { toast(e.message, "err"); }
+  }
+  $("btn-save-raw-yaml").onclick = () => saveRawYAML(false);
+  $("btn-save-raw-yaml-restart").onclick = () => saveRawYAML(true);
 
   // Logs
   function renderLogs() {
@@ -465,6 +678,7 @@
   if (initTab && titles[initTab]) switchTab(initTab);
   refreshStatus().then(() => { if (initTab === "rules") { renderRules(); loadConns(); } });
   loadKCPConfig();
+  loadInterfaces();
   initLogs();
   setInterval(refreshStatus, 1500);
 })();

@@ -125,6 +125,7 @@
             <div class="proxy-pill"><span>HTTP / HTTPS</span><code class="mono" id="qp-http">http://127.0.0.1:7897</code><button class="btn btn-ghost btn-sm" data-copy="qp-http">复制</button></div>
             <div class="proxy-pill"><span>SOCKS5</span><code class="mono" id="qp-socks">socks5://127.0.0.1:7897</code><button class="btn btn-ghost btn-sm" data-copy="qp-socks">复制</button></div>
             <div class="env-mini">
+              <span class="pill" id="pill-core-ver">核心检测</span>
               <span class="pill" id="pill-admin">权限检测</span>
               <span class="pill" id="pill-npcap">Npcap</span>
               <span class="pill" id="pill-fw">防火墙</span>
@@ -143,7 +144,7 @@
                 <tr>
                   <th>节点 / 分组</th>
                   <th>服务器地址</th>
-                  <th>本地入口</th>
+                  <th>本地入口与参数</th>
                   <th>延迟</th>
                   <th style="text-align:right">操作</th>
                 </tr>
@@ -173,7 +174,7 @@
                 <tr>
                   <th>节点 / 分组</th>
                   <th>服务器地址</th>
-                  <th>本地端口</th>
+                  <th>本地入口与参数</th>
                   <th>延迟</th>
                   <th style="text-align:right">操作</th>
                 </tr>
@@ -279,7 +280,7 @@
               </label>
               <label class="field full">
                 <span>kcp-over-tcp.exe 路径（留空自动探测）</span>
-                <input type="text" id="set-kcp-bin" placeholder="自动查找程序目录 / bin / PATH">
+                <input type="text" id="set-kcp-bin" placeholder="自动查找程序目录 / bin / ProgramData\kcp-over-tcp / PATH">
               </label>
               <label class="field full">
                 <span>系统代理绕过列表（分号分隔，FakeTCP 节点自动追加）</span>
@@ -304,7 +305,10 @@
           </div>
 
           <div class="card">
-            <div class="card-head"><h3>全局 KCP / TLS 参数</h3></div>
+            <div class="card-head">
+              <h3>全局 KCP / TLS / 网卡参数</h3>
+              <span class="pill ok">适配 v1.7.1</span>
+            </div>
             <div class="form-grid">
               <label class="field full">
                 <span>全局 PSK</span>
@@ -314,26 +318,120 @@
                 </div>
               </label>
               <label class="field">
-                <span>Cipher</span>
-                <select id="kcp-cipher"><option value="auto">auto</option><option value="aes-256-gcm">aes-256-gcm</option><option value="aes-128-gcm">aes-128-gcm</option><option value="chacha20-poly1305">chacha20-poly1305</option></select>
+                <span>加密算法 (Cipher)</span>
+                <select id="kcp-cipher">
+                  <option value="auto">auto（自动协商）</option>
+                  <option value="aes-128-gcm">aes-128-gcm</option>
+                  <option value="aes-256-gcm">aes-256-gcm</option>
+                  <option value="chacha20-poly1305">chacha20-poly1305</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>TLS 1.3 伪装</span>
+                <label class="toggle-inline" style="margin-top:7px"><input type="checkbox" id="kcp-tls-enabled"><span>启用（关闭直走原生加密帧）</span></label>
               </label>
               <label class="field">
                 <span>TLS SNI</span>
-                <input type="text" id="kcp-sni">
+                <input type="text" id="kcp-sni" placeholder="www.microsoft.com">
               </label>
               <label class="field">
-                <span>KCP 模式</span>
-                <select id="kcp-mode"><option value="brutal">brutal</option><option value="fast3">fast3</option><option value="fast2">fast2</option></select>
+                <span>TLS 浏览器指纹 (PQ)</span>
+                <select id="kcp-fingerprint">
+                  <option value="chrome">chrome（Chrome 155）</option>
+                  <option value="firefox">firefox（Firefox 148）</option>
+                  <option value="safari">safari（Safari 26.3）</option>
+                </select>
               </label>
               <label class="field">
-                <span>带宽 Mbps</span>
-                <input type="number" id="kcp-bw" min="0" max="10000">
+                <span>KCP 拥塞模式</span>
+                <select id="kcp-mode">
+                  <option value="brutal">brutal（推荐）</option>
+                  <option value="fast3">fast3</option>
+                  <option value="fast2">fast2</option>
+                  <option value="fast">fast</option>
+                  <option value="normal">normal</option>
+                </select>
               </label>
+              <label class="field">
+                <span>并发条带管道 (stripe_conns)</span>
+                <select id="kcp-stripe">
+                  <option value="auto">auto（1–8 管自适应）</option>
+                  <option value="1">1（固定单管）</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                  <option value="6">6</option>
+                  <option value="7">7</option>
+                  <option value="8">8</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>初始带宽 bandwidth_mbps</span>
+                <input type="number" id="kcp-bw" min="0" max="10000" placeholder="250（0=不限/纯探测）">
+              </label>
+              <label class="field">
+                <span>探测上限 max_bandwidth_mbps</span>
+                <input type="number" id="kcp-max-bw" min="0" max="10000" placeholder="1000（建议填端口上限）">
+              </label>
+              <label class="field">
+                <span>Auto-Tune（混合 BBR/Brutal）</span>
+                <label class="toggle-inline" style="margin-top:6px"><input type="checkbox" id="kcp-auto-tune"><span>动态探测与防限速</span></label>
+              </label>
+              <label class="field">
+                <span>Auto-FEC（v1.7.1 StreamFEC）</span>
+                <label class="toggle-inline" style="margin-top:6px"><input type="checkbox" id="kcp-auto-fec"><span>滑窗纠错 + 4% XOR 保护</span></label>
+              </label>
+              <label class="field full">
+                <span>绑定出网网卡 interface（多网卡可选，留空自动发现）</span>
+                <input type="text" id="kcp-interface" list="nic-list" placeholder="留空自动探测物理网卡（如 Ethernet / WLAN）">
+                <datalist id="nic-list"></datalist>
+              </label>
+
+              <details class="advanced-box">
+                <summary>高级 KCP / FEC / 底层网络参数</summary>
+                <div class="form-grid">
+                  <label class="field"><span>MTU (256–1423)</span><input type="number" id="kcp-mtu" min="256" max="1435"></label>
+                  <label class="field"><span>连接池 conn_num</span><input type="number" id="kcp-conn-num" min="1" max="32"></label>
+                  <label class="field"><span>发送窗口 sndwnd</span><input type="number" id="kcp-sndwnd" min="128" max="65535"></label>
+                  <label class="field"><span>接收窗口 rcvwnd</span><input type="number" id="kcp-rcvwnd" min="128" max="65535"></label>
+                  <label class="field"><span>FEC 数据分片 data_shards</span><input type="number" id="kcp-data-shards" min="0" max="64" placeholder="10（0=关闭）"></label>
+                  <label class="field"><span>FEC 校验分片 parity_shards</span><input type="number" id="kcp-parity-shards" min="0" max="64" placeholder="3（0=关闭）"></label>
+                  <label class="field"><span>Brutal 突发 brutal_burst_kb</span><input type="number" id="kcp-burst-kb" min="0" max="4096"></label>
+                  <label class="field"><span>Brutal 最大丢包补偿 (0–0.80)</span><input type="number" id="kcp-max-loss" min="0" max="0.80" step="0.05"></label>
+                  <label class="field"><span>DNS 刷新间隔</span><input type="text" id="kcp-dns-refresh" placeholder="60s"></label>
+                  <label class="field"><span>NAT 保活间隔</span><input type="text" id="kcp-keepalive" placeholder="20s"></label>
+                  <label class="field full"><span>FEC 记忆路径 fec_memory_path（留空自动，填 none 关闭持久化）</span><input type="text" id="kcp-fec-mem" placeholder="自动缓存路径，或填 none"></label>
+                  <label class="field"><span>手动本机 IP (local_ip)</span><input type="text" id="kcp-local-ip" placeholder="留空自动发现"></label>
+                  <label class="field"><span>手动网关 MAC (gateway_mac)</span><input type="text" id="kcp-gw-mac" placeholder="留空自动 ARP/NDP"></label>
+                  <label class="field full">
+                    <label class="toggle-inline"><input type="checkbox" id="kcp-verify-checksum"><span>校验入站 IP/TCP 校验和 (verify_checksum)</span></label>
+                  </label>
+                </div>
+              </details>
+
               <div class="field full" style="align-items:flex-end">
-                <button class="btn btn-primary" id="btn-save-kcp-settings">保存并重启核心</button>
+                <div class="head-actions">
+                  <button class="btn btn-secondary" id="btn-save-kcp-only">仅保存配置</button>
+                  <button class="btn btn-primary" id="btn-save-kcp-settings">保存并重启核心</button>
+                </div>
               </div>
             </div>
           </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <details id="raw-yaml-box">
+            <summary style="cursor:pointer;font-weight:600;font-size:14px">直接编辑原始 client.yaml（含完整字段与自动备份）</summary>
+            <div style="margin-top:12px">
+              <textarea id="raw-yaml-editor" class="code-editor large" spellcheck="false"></textarea>
+              <div class="head-actions" style="justify-content:flex-end;margin-top:10px">
+                <button class="btn btn-secondary btn-sm" id="btn-reload-raw-yaml">重新加载</button>
+                <button class="btn btn-secondary btn-sm" id="btn-save-raw-yaml">仅保存 YAML</button>
+                <button class="btn btn-primary btn-sm" id="btn-save-raw-yaml-restart">保存 YAML 并重启核心</button>
+              </div>
+            </div>
+          </details>
         </div>
       </section>
 
@@ -343,7 +441,7 @@
           <div class="card-head">
             <div class="head-actions">
               <select id="log-src" class="compact-select"><option value="all">全部来源</option><option value="kcp">kcp-over-tcp</option><option value="desktop">桌面/分流</option></select>
-              <select id="log-lvl" class="compact-select"><option value="all">全部级别</option><option value="info">INFO</option><option value="warn">WARN</option><option value="error">ERROR</option></select>
+              <select id="log-lvl" class="compact-select"><option value="all">全部级别</option><option value="info">INFO</option><option value="stats">STATS</option><option value="warn">WARN</option><option value="error">ERROR</option></select>
               <input type="text" id="log-kw" class="compact-input" placeholder="筛选关键字...">
             </div>
             <div class="head-actions">
@@ -364,12 +462,67 @@
         <input type="hidden" id="node-idx" value="-1">
         <label class="field"><span>节点名称 *</span><input type="text" id="node-name" required placeholder="jp-1"></label>
         <label class="field"><span>分组（可选）</span><input type="text" id="node-group" placeholder="日本节点"></label>
-        <label class="field full"><span>服务器地址 *</span><input type="text" id="node-addr" required placeholder="域名 / IP:端口 / [IPv6]:端口"></label>
+        <label class="field full"><span>服务器地址 *（域名默认 :443 / IPv4:端口 / [IPv6]:端口）</span><input type="text" id="node-addr" required placeholder="jp.example.com 或 203.0.113.10:443"></label>
         <label class="field"><span>独立 PSK（可选）</span><input type="password" id="node-psk" placeholder="继承全局"></label>
-        <label class="field"><span>独立 SNI（可选）</span><input type="text" id="node-sni" placeholder="继承全局"></label>
         <label class="field"><span>HTTP 本地端口</span><input type="text" id="node-http" placeholder="127.0.0.1:10821"></label>
-        <label class="field"><span>VLESS 本地端口</span><input type="text" id="node-vless" placeholder="127.0.0.1:10811"></label>
+        <label class="field"><span>SOCKS5 本地端口（可选）</span><input type="text" id="node-socks5" placeholder="留空不启用"></label>
+        <label class="field"><span>VLESS 本地端口（可选）</span><input type="text" id="node-vless" placeholder="127.0.0.1:10811"></label>
         <label class="field full"><span>VLESS UUID</span><div class="input-row"><input type="text" id="node-uuid"><button type="button" class="btn btn-secondary btn-sm" id="btn-gen-uuid">生成</button></div></label>
+
+        <details class="advanced-box" id="node-adv-box">
+          <summary>高级节点覆写（留空继承全局配置）</summary>
+          <div class="form-grid">
+            <label class="field">
+              <span>TLS 伪装模式</span>
+              <select id="node-tls-mode">
+                <option value="inherit">继承全局</option>
+                <option value="on">开启 TLS 1.3 伪装</option>
+                <option value="off">关闭伪装（原生加密帧）</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>独立 TLS 指纹</span>
+              <select id="node-fp">
+                <option value="">继承全局</option>
+                <option value="chrome">chrome（Chrome 155）</option>
+                <option value="firefox">firefox（Firefox 148）</option>
+                <option value="safari">safari（Safari 26.3）</option>
+              </select>
+            </label>
+            <label class="field"><span>独立 SNI</span><input type="text" id="node-sni" placeholder="继承全局"></label>
+            <label class="field">
+              <span>独立加密算法</span>
+              <select id="node-cipher">
+                <option value="">继承全局</option>
+                <option value="auto">auto</option>
+                <option value="aes-128-gcm">aes-128-gcm</option>
+                <option value="aes-256-gcm">aes-256-gcm</option>
+                <option value="chacha20-poly1305">chacha20-poly1305</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>独立条带管道 stripe_conns</span>
+              <select id="node-stripe">
+                <option value="">继承全局</option>
+                <option value="auto">auto（1–8 管自适应）</option>
+                <option value="1">1（固定单管）</option>
+                <option value="2">2</option>
+                <option value="3">3</option>
+                <option value="4">4</option>
+                <option value="5">5</option>
+                <option value="6">6</option>
+                <option value="7">7</option>
+                <option value="8">8</option>
+              </select>
+            </label>
+            <label class="field"><span>独立初始带宽 bandwidth_mbps</span><input type="number" id="node-bw" min="0" max="10000" placeholder="继承全局"></label>
+            <label class="field"><span>独立探测上限 max_bandwidth_mbps</span><input type="number" id="node-max-bw" min="0" max="10000" placeholder="继承全局"></label>
+            <label class="field"><span>独立突发 brutal_burst_kb</span><input type="number" id="node-burst-kb" min="0" max="4096" placeholder="继承全局"></label>
+            <label class="field"><span>独立窗口 sndwnd</span><input type="number" id="node-sndwnd" min="0" max="65535" placeholder="继承全局"></label>
+            <label class="field"><span>独立窗口 rcvwnd</span><input type="number" id="node-rcvwnd" min="0" max="65535" placeholder="继承全局"></label>
+          </div>
+        </details>
+
         <div class="modal-foot full">
           <button type="button" class="btn btn-ghost" id="node-cancel">取消</button>
           <button type="submit" class="btn btn-primary">保存节点</button>
@@ -383,9 +536,9 @@
     <div class="modal">
       <div class="modal-head"><h3>批量导入节点</h3><button class="icon-btn" id="batch-close">&times;</button></div>
       <form id="batch-form" class="form-grid">
-        <label class="field full"><span>节点列表</span><textarea id="batch-entries" class="code-editor small" placeholder="jp=jp.example.com&#10;hk=203.0.113.20:443"></textarea></label>
-        <label class="field"><span>PSK</span><input type="password" id="batch-psk"></label>
-        <label class="field"><span>SNI</span><input type="text" id="batch-sni" placeholder="www.microsoft.com"></label>
+        <label class="field full"><span>节点列表（每行或逗号分隔，支持纯域名默认 :443）</span><textarea id="batch-entries" class="code-editor small" placeholder="jp=jp.example.com&#10;hk=203.0.113.20:443&#10;sg=[2001:db8::30]:443"></textarea></label>
+        <label class="field"><span>PSK（可选）</span><input type="password" id="batch-psk" placeholder="留空继承全局"></label>
+        <label class="field"><span>SNI（可选）</span><input type="text" id="batch-sni" placeholder="留空继承全局"></label>
         <div class="modal-foot full"><button type="button" class="btn btn-ghost" id="batch-cancel">取消</button><button type="submit" class="btn btn-primary">导入</button></div>
       </form>
     </div>

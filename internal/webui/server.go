@@ -142,6 +142,7 @@ func (s *Server) handler() http.Handler {
 
 	// Tools
 	mux.HandleFunc("/api/tools/generate", s.handleGenerate)
+	mux.HandleFunc("/api/tools/interfaces", s.handleInterfaces)
 	mux.HandleFunc("/api/tools/ping", s.mutate(s.handlePing))
 	mux.HandleFunc("/api/tools/ping-all", s.mutate(s.handlePingAll))
 
@@ -380,8 +381,10 @@ func (s *Server) handleOpenURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	allowed := map[string]bool{
-		"https://npcap.com/#download":                      true,
-		"https://github.com/filefox/kcp-over-tcp/releases": true,
+		"https://npcap.com/#download":                              true,
+		"https://github.com/filefox/kcp-over-tcp/releases":         true,
+		"https://github.com/filefox/kcp-over-tcp/releases/latest":  true,
+		"https://github.com/filefox/kcp-over-tcp-desktop/releases": true,
 	}
 	if !allowed[body.URL] {
 		writeErr(w, http.StatusForbidden, "URL not allowed")
@@ -487,8 +490,9 @@ func (s *Server) handleKCPConfig(w http.ResponseWriter, r *http.Request) {
 		var outRaw []byte
 		var err error
 		if req.Raw != "" {
+			cleanRaw := strings.TrimPrefix(req.Raw, "\uFEFF")
 			var parsed config.KCPConfig
-			if uerr := yaml.Unmarshal([]byte(req.Raw), &parsed); uerr != nil {
+			if uerr := yaml.Unmarshal([]byte(cleanRaw), &parsed); uerr != nil {
 				writeErr(w, http.StatusBadRequest, uerr.Error())
 				return
 			}
@@ -497,12 +501,12 @@ func (s *Server) handleKCPConfig(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, http.StatusBadRequest, verr.Error())
 				return
 			}
-			if werr := config.AtomicWriteWithBackup(ds.KCPConfigPath, []byte(req.Raw)); werr != nil {
+			if werr := config.AtomicWriteWithBackup(ds.KCPConfigPath, []byte(cleanRaw)); werr != nil {
 				writeErr(w, http.StatusInternalServerError, werr.Error())
 				return
 			}
 			_ = s.ctrl.ReloadFromDisk()
-			outRaw = []byte(req.Raw)
+			outRaw = []byte(cleanRaw)
 		} else if req.Config != nil {
 			outRaw, err = s.ctrl.SaveKCPConfig(*req.Config)
 			if err != nil {
@@ -519,7 +523,14 @@ func (s *Server) handleKCPConfig(w http.ResponseWriter, r *http.Request) {
 				restartErr = rerr.Error()
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "raw": string(outRaw), "restart_error": restartErr})
+		latestCfg, _ := s.ctrl.KCPConfig()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":            true,
+			"config":        latestCfg,
+			"raw":           string(outRaw),
+			"backups":       config.ListBackups(ds.KCPConfigPath),
+			"restart_error": restartErr,
+		})
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
@@ -612,9 +623,11 @@ func (s *Server) handleEndpointItem(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleBatchImport(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Entries string `json:"entries"`
-		PSK     string `json:"psk"`
-		SNI     string `json:"sni"`
+		Entries     string `json:"entries"`
+		PSK         string `json:"psk"`
+		SNI         string `json:"sni"`
+		Fingerprint string `json:"fingerprint"`
+		TLSEnabled  *bool  `json:"tls_enabled"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -662,8 +675,16 @@ func (s *Server) handleBatchImport(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(req.PSK) != "" && cfg.PSK != strings.TrimSpace(req.PSK) {
 			ep.PSK = strings.TrimSpace(req.PSK)
 		}
-		if strings.TrimSpace(req.SNI) != "" {
-			ep.TLS = &config.TLSConfig{Enabled: true, SNI: strings.TrimSpace(req.SNI)}
+		sni := strings.TrimSpace(req.SNI)
+		fp := strings.ToLower(strings.TrimSpace(req.Fingerprint))
+		if req.TLSEnabled != nil || sni != "" || fp != "" {
+			en := cfg.TLS.Enabled
+			if req.TLSEnabled != nil {
+				en = *req.TLSEnabled
+			} else if sni != "" || fp != "" {
+				en = true
+			}
+			ep.TLS = &config.TLSConfig{Enabled: en, SNI: sni, Fingerprint: fp}
 		}
 		cfg.Endpoints = append(cfg.Endpoints, ep)
 		added++
@@ -684,6 +705,10 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	psk, _ := config.GenerateHex(24)
 	uid, _ := config.GenerateUUID()
 	writeJSON(w, http.StatusOK, map[string]any{"psk": psk, "uuid": uid})
+}
+
+func (s *Server) handleInterfaces(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"interfaces": platform.ListNetworkInterfaces()})
 }
 
 func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {

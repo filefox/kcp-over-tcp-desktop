@@ -327,15 +327,33 @@ func (c *Controller) PingEndpoint(ctx context.Context, ep config.Endpoint, mode,
 	}
 	kcpRunning := c.KCP.Status(c.Settings().KCPBinaryPath).State == kcp.StateRunning
 	tryProxy := (mode == "proxy") || (mode == "auto" && kcpRunning)
-	if tryProxy && ep.HTTP != nil && ep.HTTP.Listen != "" {
-		res.Method = "http-proxy"
-		u := &url.URL{Scheme: "http", Host: ep.HTTP.Listen}
-		tr := &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true}
+	if tryProxy && ((ep.HTTP != nil && ep.HTTP.Listen != "") || (ep.SOCKS5 != nil && ep.SOCKS5.Listen != "")) {
+		var tr *http.Transport
+		if ep.HTTP != nil && ep.HTTP.Listen != "" {
+			res.Method = "http-proxy"
+			u := &url.URL{Scheme: "http", Host: ep.HTTP.Listen}
+			if ep.HTTP.Username != "" {
+				u.User = url.UserPassword(ep.HTTP.Username, ep.HTTP.Password)
+			}
+			tr = &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true}
+		} else {
+			res.Method = "socks5-proxy"
+			s5Addr := ep.SOCKS5.Listen
+			s5User, s5Pass := ep.SOCKS5.Username, ep.SOCKS5.Password
+			d := &net.Dialer{Timeout: 5 * time.Second}
+			tr = &http.Transport{
+				DisableKeepAlives: true,
+				DialContext: func(dctx context.Context, _, addr string) (net.Conn, error) {
+					return router.DialViaSOCKS5(dctx, d, s5Addr, addr, s5User, s5Pass)
+				},
+			}
+		}
 		defer tr.CloseIdleConnections()
 		cli := &http.Client{Transport: tr, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 		req, err := http.NewRequestWithContext(pctx, http.MethodGet, testURL, nil)
 		if err != nil {
 			res.Error = err.Error()
+			c.setLatency(res)
 			return res
 		}
 		start := time.Now()
@@ -343,6 +361,7 @@ func (c *Controller) PingEndpoint(ctx context.Context, ep config.Endpoint, mode,
 		res.LatencyMs = time.Since(start).Milliseconds()
 		if err != nil {
 			res.Error = err.Error()
+			c.setLatency(res)
 			return res
 		}
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 2048))
@@ -353,6 +372,7 @@ func (c *Controller) PingEndpoint(ctx context.Context, ep config.Endpoint, mode,
 		}
 		if resp.StatusCode >= 500 {
 			res.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
+			c.setLatency(res)
 			return res
 		}
 		res.OK = true

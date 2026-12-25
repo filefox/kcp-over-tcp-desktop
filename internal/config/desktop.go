@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
@@ -91,6 +92,7 @@ func LoadDesktopSettings(dataDir string) (DesktopSettings, error) {
 		}
 		return DesktopSettings{}, err
 	}
+	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
 	var s DesktopSettings
 	if err := json.Unmarshal(data, &s); err != nil {
 		return DefaultDesktopSettings(dataDir), err
